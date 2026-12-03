@@ -72,6 +72,9 @@ const styles = `
 .pos-breakdown.discount { color: #b42318; }
 .pos-qr-panel { margin: 12px auto 0; text-align: center; }
 .pos-qr-panel img { display: block; width: 190px; height: 190px; max-width: 100%; margin: 0 auto; object-fit: contain; background: white; }
+.pos-qr-form { display: grid; gap: 8px; margin-top: 10px; }
+.pos-qr-meta { margin-top: 8px; color: #667085; font-size: 12px; line-height: 1.45; text-align: left; }
+.pos-qr-meta strong { color: #172033; }
 .pos-qr-confirm { display: block; margin-top: 12px; text-align: left; }
 .pos-qr-warning { margin-top: 8px; color: #ad6800; font-size: 12px; text-align: left; }
 .pos-total-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
@@ -89,12 +92,39 @@ const styles = `
 const normalize = value => String(value ?? '').normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
 
-const vietQr = {
-    bankId: import.meta.env.VITE_VIETQR_BANK_ID,
-    accountNumber: import.meta.env.VITE_VIETQR_ACCOUNT_NUMBER,
-    accountName: import.meta.env.VITE_VIETQR_ACCOUNT_NAME,
-    template: import.meta.env.VITE_VIETQR_TEMPLATE || 'compact2',
+const VIETQR_BANKS = [
+    { id: '970436', name: 'Vietcombank' },
+    { id: '970418', name: 'BIDV' },
+    { id: '970415', name: 'VietinBank' },
+    { id: '970405', name: 'Agribank' },
+    { id: '970422', name: 'MB Bank' },
+    { id: '970407', name: 'Techcombank' },
+    { id: '970432', name: 'VPBank' },
+    { id: '970423', name: 'TPBank' },
+    { id: '970416', name: 'ACB' },
+    { id: '970403', name: 'Sacombank' },
+    { id: '970437', name: 'HDBank' },
+    { id: '970426', name: 'MSB' },
+]
+const VIETQR_STORAGE_KEY = 'pos-vietqr-account'
+
+const readVietQrAccount = () => {
+    try {
+        const saved = JSON.parse(localStorage.getItem(VIETQR_STORAGE_KEY) || 'null')
+        if (saved?.bankId && saved?.accountNumber && saved?.accountName) return saved
+    } catch {
+        // Bỏ qua dữ liệu cũ bị hỏng và dùng cấu hình môi trường.
+    }
+    const fromEnv = {
+        bankId: import.meta.env.VITE_VIETQR_BANK_ID || '',
+        accountNumber: import.meta.env.VITE_VIETQR_ACCOUNT_NUMBER || '',
+        accountName: import.meta.env.VITE_VIETQR_ACCOUNT_NAME || '',
+        template: import.meta.env.VITE_VIETQR_TEMPLATE || 'compact2',
+    }
+    return fromEnv.bankId && fromEnv.accountNumber && fromEnv.accountName ? fromEnv : null
 }
+
+const bankName = bankId => VIETQR_BANKS.find(bank => bank.id === bankId)?.name || bankId
 
 const createEmptyOrderPaymentState = () => ({
     customerType: 'guest',
@@ -149,6 +179,11 @@ export default function QuayOffline() {
     const [voucherQuote, setVoucherQuote] = useState(null)
     const [voucherCartKey, setVoucherCartKey] = useState('')
     const [voucherLoading, setVoucherLoading] = useState(false)
+    const [vietQrAccount, setVietQrAccount] = useState(readVietQrAccount)
+    const [editingQr, setEditingQr] = useState(() => !readVietQrAccount())
+    const [qrDraft, setQrDraft] = useState(() => readVietQrAccount() || {
+        bankId: '970436', accountNumber: '', accountName: '', template: 'compact2',
+    })
 
     const load = useCallback(async () => {
         setLoading(true)
@@ -268,23 +303,19 @@ export default function QuayOffline() {
     }
 
     const closePendingOrder = orderId => {
-        if (pendingOrders.length === 1) {
-            const order = pendingOrders[0]
-            const paymentState = createEmptyOrderPaymentState()
-            setPendingOrders([{ ...order, cart: [], paymentState }])
-            setActiveOrderId(order.id)
-            setCart([])
-            restorePaymentState(paymentState)
-            return
-        }
         const remaining = pendingOrders.filter(order => order.id !== orderId)
         setPendingOrders(remaining)
-        if (orderId === activeOrderId) {
-            const next = remaining[0]
-            setActiveOrderId(next.id)
-            setCart(next.cart)
-            restorePaymentState(next.paymentState)
+        if (orderId !== activeOrderId) return
+        const next = remaining[0]
+        if (!next) {
+            setActiveOrderId(null)
+            setCart([])
+            restorePaymentState(createEmptyOrderPaymentState())
+            return
         }
+        setActiveOrderId(next.id)
+        setCart(next.cart)
+        restorePaymentState(next.paymentState)
     }
 
     const addVariant = (product, variant) => {
@@ -309,7 +340,7 @@ export default function QuayOffline() {
     const setQuantity = (variantId, quantity) => {
         setActiveCart(current => current.map(line => {
             if (line.variant.id !== variantId) return line
-            const next = Math.max(1, Math.m in(quantity || 1, line.variant.soLuong))
+            const next = Math.max(1, Math.min(quantity || 1, line.variant.soLuong))
             return { ...line, quantity: next }
         }))
     }
@@ -374,17 +405,36 @@ export default function QuayOffline() {
     const changeReceived = value => setReceived(value)
     const change = payment === 'Tiền mặt' && Number(received || 0) > total
         ? Number(received) - total : 0
-    const qrConfigured = Boolean(vietQr.bankId && vietQr.accountNumber && vietQr.accountName)
+    const qrConfigured = Boolean(vietQrAccount?.bankId && vietQrAccount?.accountNumber && vietQrAccount?.accountName)
     const qrUrl = useMemo(() => {
         if (!qrConfigured || total <= 0) return ''
-        const url = new URL(`https://img.vietqr.io/image/${vietQr.bankId}-${vietQr.accountNumber}-${vietQr.template}.png`)
+        const url = new URL(`https://img.vietqr.io/image/${vietQrAccount.bankId}-${vietQrAccount.accountNumber}-${vietQrAccount.template || 'compact2'}.png`)
         url.search = new URLSearchParams({
             amount: String(Math.round(total)),
             addInfo: transferReference,
-            accountName: vietQr.accountName,
+            accountName: vietQrAccount.accountName,
         }).toString()
         return url.toString()
-    }, [qrConfigured, total, transferReference])
+    }, [qrConfigured, vietQrAccount, total, transferReference])
+
+    const saveQrAccount = () => {
+        const accountNumber = qrDraft.accountNumber.replace(/\s+/g, '')
+        const accountName = qrDraft.accountName.trim()
+        if (!qrDraft.bankId || !/^\d{6,19}$/.test(accountNumber) || accountName.length < 2) {
+            message.warning('Nhập ngân hàng, số tài khoản và tên chủ tài khoản')
+            return
+        }
+        const next = {
+            bankId: qrDraft.bankId,
+            accountNumber,
+            accountName,
+            template: qrDraft.template || 'compact2',
+        }
+        localStorage.setItem(VIETQR_STORAGE_KEY, JSON.stringify(next))
+        setVietQrAccount(next)
+        setEditingQr(false)
+        setTransferConfirmed(false)
+    }
 
     const submitCheckout = async () => {
         if (!cart.length) {
@@ -482,6 +532,8 @@ export default function QuayOffline() {
                         <Button size="small" icon={<PlusOutlined />} onClick={addPendingOrder}>Thêm đơn</Button>
                     </div>
                     <div className="pos-pending-list">
+                        {pendingOrders.length === 0 &&
+                            <div className="pos-pending-count">Chưa có hóa đơn chờ. Bấm Thêm đơn để tạo giỏ mới.</div>}
                         {pendingOrders.map(order => {
                             const quantity = (order.id === activeOrderId ? cart : order.cart)
                                 .reduce((sum, line) => sum + line.quantity, 0)
@@ -642,20 +694,37 @@ export default function QuayOffline() {
                                          parser={value => value.replace(/[^\d]/g, '')} />
                             <Input readOnly value={`Tiền thừa: ${vnd(change)}`} />
                         </div>
+                    ) : editingQr || !qrConfigured ? (
+                        <div className="pos-qr-form">
+                            <Select
+                                value={qrDraft.bankId}
+                                onChange={bankId => setQrDraft(current => ({ ...current, bankId }))}
+                                options={VIETQR_BANKS.map(bank => ({ value: bank.id, label: bank.name }))}
+                            />
+                            <Input value={qrDraft.accountNumber} maxLength={19} placeholder="Số tài khoản nhận tiền"
+                                   onChange={event => setQrDraft(current => ({ ...current, accountNumber: event.target.value }))} />
+                            <Input value={qrDraft.accountName} maxLength={50} placeholder="Tên chủ tài khoản"
+                                   onChange={event => setQrDraft(current => ({ ...current, accountName: event.target.value }))} />
+                            <Button type="primary" onClick={saveQrAccount}>Lưu và hiện mã QR</Button>
+                            <div className="pos-qr-warning">Tài khoản được lưu trên máy này để tạo mã VietQR tại quầy.</div>
+                        </div>
                     ) : (
                         <>
-                            {qrConfigured
+                            {qrUrl
                                 ? <div className="pos-qr-panel"><img src={qrUrl} alt="Mã QR VietQR" /></div>
-                                : <div className="pos-qr-warning">Chưa cấu hình VietQR trong frontend/.env.local</div>}
-                            {qrConfigured && (
-                                <>
-                                    <Checkbox className="pos-qr-confirm" checked={transferConfirmed}
-                                              onChange={event => setTransferConfirmed(event.target.checked)}>
-                                        Đã kiểm tra và nhận đủ tiền
-                                    </Checkbox>
-                                    <div className="pos-qr-warning">Chỉ xác nhận sau khi kiểm tra giao dịch thực nhận.</div>
-                                </>
-                            )}
+                                : <div className="pos-qr-warning">Thêm sản phẩm vào giỏ để tạo mã QR theo số tiền.</div>}
+                            <div className="pos-qr-meta">
+                                <div><strong>{bankName(vietQrAccount.bankId)}</strong> · {vietQrAccount.accountNumber}</div>
+                                <div>{vietQrAccount.accountName}</div>
+                                <div>Số tiền: <strong>{vnd(total)}</strong></div>
+                                <div>Nội dung CK: <strong>{transferReference}</strong></div>
+                            </div>
+                            <Checkbox className="pos-qr-confirm" checked={transferConfirmed}
+                                      onChange={event => setTransferConfirmed(event.target.checked)}>
+                                Đã kiểm tra và nhận đủ tiền
+                            </Checkbox>
+                            <Button type="link" size="small" style={{ paddingInline: 0 }}
+                                    onClick={() => setEditingQr(true)}>Đổi tài khoản nhận</Button>
                         </>
                     )}
 
