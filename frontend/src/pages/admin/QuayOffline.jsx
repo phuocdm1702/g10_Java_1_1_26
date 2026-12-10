@@ -303,16 +303,20 @@ export default function QuayOffline() {
     }
 
     const closePendingOrder = orderId => {
+        if (pendingOrders.length <= 1) {
+            const order = pendingOrders.find(item => item.id === orderId) ?? pendingOrders[0]
+            if (!order) return
+            const paymentState = createEmptyOrderPaymentState()
+            setPendingOrders([{ ...order, cart: [], paymentState }])
+            setActiveOrderId(order.id)
+            setCart([])
+            restorePaymentState(paymentState)
+            return
+        }
         const remaining = pendingOrders.filter(order => order.id !== orderId)
         setPendingOrders(remaining)
         if (orderId !== activeOrderId) return
         const next = remaining[0]
-        if (!next) {
-            setActiveOrderId(null)
-            setCart([])
-            restorePaymentState(createEmptyOrderPaymentState())
-            return
-        }
         setActiveOrderId(next.id)
         setCart(next.cart)
         restorePaymentState(next.paymentState)
@@ -532,8 +536,6 @@ export default function QuayOffline() {
                         <Button size="small" icon={<PlusOutlined />} onClick={addPendingOrder}>Thêm đơn</Button>
                     </div>
                     <div className="pos-pending-list">
-                        {pendingOrders.length === 0 &&
-                            <div className="pos-pending-count">Chưa có hóa đơn chờ. Bấm Thêm đơn để tạo giỏ mới.</div>}
                         {pendingOrders.map(order => {
                             const quantity = (order.id === activeOrderId ? cart : order.cart)
                                 .reduce((sum, line) => sum + line.quantity, 0)
