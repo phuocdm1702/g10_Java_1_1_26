@@ -4,7 +4,9 @@ import com.example.datn.dto.BaoGiaRequest;
 import com.example.datn.dto.BaoGiaResponse;
 import com.example.datn.dto.DatHangRequest;
 import com.example.datn.dto.DatHangResponse;
+import com.example.datn.dto.GiamGiaResponse;
 import com.example.datn.service.DonHangService;
+import com.example.datn.service.GiamGiaService;
 import com.example.datn.service.VnpayService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -14,6 +16,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -22,6 +25,12 @@ import java.util.Map;
 public class DatHangController {
     private final DonHangService service;
     private final VnpayService vnpay;
+    private final GiamGiaService giamGiaService;
+
+    @GetMapping("/phieu-goi-y")
+    public List<GiamGiaResponse> goiYPhieu(@RequestParam BigDecimal tienTruocGiam) {
+        return giamGiaService.getBestVouchersForOrder(tienTruocGiam);
+    }
 
     @PostMapping("/tinh-tien")
     public BaoGiaResponse baoGia(@Valid @RequestBody BaoGiaRequest r) {
