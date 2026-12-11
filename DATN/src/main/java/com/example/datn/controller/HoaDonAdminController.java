@@ -2,14 +2,17 @@ package com.example.datn.controller;
 import com.example.datn.dto.CapNhatThongTinHoaDonRequest;
 import com.example.datn.dto.CapNhatTrangThaiHoaDonRequest;
 import com.example.datn.dto.BaoGiaRequest;
+import com.example.datn.dto.GiamGiaResponse;
 import com.example.datn.dto.PosCheckoutRequest;
 import com.example.datn.dto.HoaDonResponse;
+import com.example.datn.service.GiamGiaService;
 import com.example.datn.service.HoaDonAdminService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +22,12 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class HoaDonAdminController {
     private final HoaDonAdminService hoaDonAdminService;
+    private final GiamGiaService giamGiaService;
+
+    @GetMapping("/tai-quay/phieu-goi-y")
+    public List<GiamGiaResponse> goiYPhieuTaiQuay(@RequestParam BigDecimal tienTruocGiam) {
+        return giamGiaService.getBestVouchersForOrder(tienTruocGiam);
+    }
 
     @PostMapping("/tai-quay/bao-gia")
     public ResponseEntity<?> quoteAtCounter(@RequestBody @jakarta.validation.Valid BaoGiaRequest req) {

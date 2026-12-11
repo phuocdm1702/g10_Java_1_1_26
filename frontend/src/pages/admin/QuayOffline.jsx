@@ -68,6 +68,7 @@ const styles = `
 .pos-voucher { margin-bottom: 12px; }
 .pos-voucher-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .pos-voucher-state { margin-top: 6px; font-size: 12px; color: #667085; }
+.pos-voucher-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .pos-breakdown { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; color: #667085; }
 .pos-breakdown.discount { color: #b42318; }
 .pos-qr-panel { margin: 12px auto 0; text-align: center; }
@@ -176,6 +177,7 @@ export default function QuayOffline() {
     const [receipt, setReceipt] = useState(null)
     const [voucherInput, setVoucherInput] = useState('')
     const [appliedVoucher, setAppliedVoucher] = useState('')
+    const [voucherSuggestions, setVoucherSuggestions] = useState([])
     const [voucherQuote, setVoucherQuote] = useState(null)
     const [voucherCartKey, setVoucherCartKey] = useState('')
     const [voucherLoading, setVoucherLoading] = useState(false)
@@ -367,8 +369,20 @@ export default function QuayOffline() {
     const discount = activeVoucher ? Number(voucherQuote?.tienGiam || 0) : 0
     const total = displayedSubtotal - discount
 
-    const applyVoucher = async () => {
-        const code = voucherInput.trim()
+    useEffect(() => {
+        if (subtotal <= 0) {
+            setVoucherSuggestions([])
+            return
+        }
+        let ignore = false
+        api.get('/admin/hoa-don/tai-quay/phieu-goi-y', { params: { tienTruocGiam: subtotal } })
+            .then(({ data }) => { if (!ignore) setVoucherSuggestions(Array.isArray(data) ? data : []) })
+            .catch(() => { if (!ignore) setVoucherSuggestions([]) })
+        return () => { ignore = true }
+    }, [subtotal])
+
+    const applyVoucher = async (codeOverride) => {
+        const code = (typeof codeOverride === 'string' ? codeOverride : voucherInput).trim()
         if (!cartItems.length) {
             message.warning('Thêm sản phẩm vào giỏ trước khi áp dụng voucher')
             return
@@ -660,8 +674,17 @@ export default function QuayOffline() {
                                onChange={event => setVoucherInput(event.target.value)}
                                onPressEnter={applyVoucher} />
                         <Button loading={voucherLoading} disabled={!cart.length || !voucherInput.trim()}
-                                onClick={applyVoucher}>Áp dụng</Button>
+                                onClick={() => applyVoucher()}>Áp dụng</Button>
                     </div>
+                    {!activeVoucher && voucherSuggestions.length > 0 && (
+                        <div className="pos-voucher-suggest">
+                            {voucherSuggestions.map(v => (
+                                <Button key={v.id} size="small" onClick={() => applyVoucher(v.maGiamGia)}>
+                                    {v.maGiamGia} · −{vnd(v.soTienGiamDuKien)}
+                                </Button>
+                            ))}
+                        </div>
+                    )}
                     {activeVoucher && (
                         <div className="pos-voucher-state">
                             Đã áp dụng <strong>{activeVoucher}</strong>

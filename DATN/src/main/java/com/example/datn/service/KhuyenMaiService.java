@@ -7,6 +7,7 @@ import com.example.datn.entity.SanPhamChiTiet;
 import com.example.datn.repository.KhuyenMaiRepository;
 import com.example.datn.repository.SanPhamChiTietRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -138,17 +139,43 @@ public class KhuyenMaiService {
     }
 
     private void recalculateVariantPrice(SanPhamChiTiet v, KhuyenMai km) {
-        LocalDate today = LocalDate.now();
-        boolean isActive = Boolean.TRUE.equals(km.getTrangThai()) && !today.isAfter(km.getNgayKetThuc());
+        v.setGiaBan(giaSauKhuyenMai(v, km, LocalDate.now()));
+    }
 
-        if (isActive && km.getPhanTramGiam() != null && km.getPhanTramGiam().compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal discount = v.getGiaBanBanDau()
-                    .multiply(km.getPhanTramGiam())
-                    .divide(ONE_HUNDRED, 0, RoundingMode.HALF_UP);
-            BigDecimal newPrice = v.getGiaBanBanDau().subtract(discount).max(BigDecimal.ZERO);
-            v.setGiaBan(newPrice);
-        } else {
-            v.setGiaBan(v.getGiaBanBanDau());
+    // Chỉ hạ giá khi đợt đang bật và hôm nay nằm trong khoảng ngày áp dụng.
+    // Trước ngày bắt đầu hoặc sau ngày kết thúc, giá bán trở về giá gốc.
+    private BigDecimal giaSauKhuyenMai(SanPhamChiTiet v, KhuyenMai km, LocalDate today) {
+        BigDecimal goc = v.getGiaBanBanDau() == null ? BigDecimal.ZERO : v.getGiaBanBanDau();
+        if (!dangTrongThoiGian(km, today) || km.getPhanTramGiam() == null
+                || km.getPhanTramGiam().compareTo(BigDecimal.ZERO) <= 0) {
+            return goc;
+        }
+        BigDecimal discount = goc.multiply(km.getPhanTramGiam())
+                .divide(ONE_HUNDRED, 0, RoundingMode.HALF_UP);
+        return goc.subtract(discount).max(BigDecimal.ZERO);
+    }
+
+    private boolean dangTrongThoiGian(KhuyenMai km, LocalDate today) {
+        return km != null
+                && Boolean.TRUE.equals(km.getTrangThai())
+                && km.getNgayBatDau() != null
+                && km.getNgayKetThuc() != null
+                && !today.isBefore(km.getNgayBatDau())
+                && !today.isAfter(km.getNgayKetThuc());
+    }
+
+    // Mỗi phút đồng bộ giá bán theo lịch đợt, kể cả khi không có ai mở màn quản trị.
+    @Scheduled(fixedDelay = 60_000)
+    @Transactional
+    public void dongBoGiaTheoLich() {
+        LocalDate today = LocalDate.now();
+        for (SanPhamChiTiet v : sanPhamChiTietRepository.findAllForAdmin()) {
+            if (v.getKhuyenMai() == null || v.getGiaBanBanDau() == null) continue;
+            BigDecimal giaMoi = giaSauKhuyenMai(v, v.getKhuyenMai(), today);
+            if (v.getGiaBan() == null || v.getGiaBan().compareTo(giaMoi) != 0) {
+                v.setGiaBan(giaMoi);
+                sanPhamChiTietRepository.save(v);
+            }
         }
     }
 

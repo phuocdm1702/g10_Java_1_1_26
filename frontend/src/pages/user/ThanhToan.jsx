@@ -22,6 +22,7 @@ export default function ThanhToan() {
     const [applied, setApplied] = useState('')
     const [codeMsg, setCodeMsg] = useState('')
     const [quote, setQuote] = useState(null)
+    const [suggestions, setSuggestions] = useState([])
     const [error, setError] = useState(searchParams.get('loi') ? 'Thanh toán VNPay không thành công hoặc đã hết hạn, vui lòng thử lại' : '')
     const [busy, setBusy] = useState(false)
     const [pttt, setPttt] = useState('COD')
@@ -62,6 +63,19 @@ export default function ThanhToan() {
             })
         return () => { ignore = true }
     }, [key, user?.id])
+
+    useEffect(() => {
+        const amount = quote?.tienTruocGiam
+        if (!user || !amount) {
+            setSuggestions([])
+            return
+        }
+        let ignore = false
+        api.get('/user/dat-hang/phieu-goi-y', { params: { tienTruocGiam: amount } })
+            .then(({ data }) => { if (!ignore) setSuggestions(Array.isArray(data) ? data : []) })
+            .catch(() => { if (!ignore) setSuggestions([]) })
+        return () => { ignore = true }
+    }, [user?.id, quote?.tienTruocGiam])
 
     if (!user) return <Navigate to="/dang-nhap" replace state={{ from: '/thanh-toan' }} />
 
@@ -192,6 +206,19 @@ export default function ThanhToan() {
                             : <button type="button" className="btn ghost" onClick={applyCode} disabled={!codeInput.trim()}>Áp dụng</button>}
                     </div>
                     {codeMsg && <p className="warn">{codeMsg}</p>}
+                    {!applied && suggestions.length > 0 && (
+                        <div className="code-suggest">
+                            {suggestions.map(v => (
+                                <button type="button" key={v.id} className="btn ghost" onClick={() => {
+                                    setCodeInput(v.maGiamGia)
+                                    setCodeMsg('')
+                                    setApplied(v.maGiamGia)
+                                }}>
+                                    {v.maGiamGia} · −{vnd(v.soTienGiamDuKien)}
+                                </button>
+                            ))}
+                        </div>
+                    )}
                     {quote?.maGiamGia && <p className="ok">Đã áp dụng mã {quote.maGiamGia}</p>}
 
                     {quote && (

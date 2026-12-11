@@ -350,6 +350,8 @@
     .code-row { display: flex; gap: 8px; margin: 18px 0 8px }
     .code-row input { flex: 1; min-width: 0; padding: 10px; border: 1px solid #cfd4db; font-size: 14px }
     .code-row .btn { padding: 10px 16px }
+    .code-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px }
+    .code-suggest .btn { padding: 6px 10px; font-size: 12px }
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px }
     .form-grid .wide { grid-column: 1 / -1 }
     .pay { border: 1px solid var(--ink); padding: 14px; font-size: 14px; margin-bottom: 8px }
